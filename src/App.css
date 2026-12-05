@@ -1,0 +1,586 @@
+
+.app {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 250px;
+  background: #12251c;
+  color: #fff;
+  padding: 27px 18px;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 5px;
+  margin-bottom: 48px;
+}
+
+.brand-icon {
+  background: #15945b;
+  width: 43px;
+  height: 43px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+}
+
+.brand h2 {
+  color: white;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.brand span {
+  color: #9aafa2;
+  font-size: 10px;
+}
+
+.nav-label {
+  color: #779184;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  padding: 0 10px;
+  margin-bottom: 15px;
+}
+
+nav {
+  display: grid;
+  gap: 7px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  padding: 13px 12px;
+  background: transparent;
+  border: 0;
+  color: #a8bbb0;
+  border-radius: 9px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.nav-item.active {
+  background: #1c4932;
+  color: #64df9c;
+  font-weight: 700;
+}
+
+.nav-item svg:last-child {
+  margin-left: auto;
+}
+
+.sidebar-bottom {
+  margin-top: auto;
+}
+
+.vehicle-card {
+  background: #1c3829;
+  border-radius: 11px;
+  padding: 15px 12px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  color: #64df9c;
+}
+
+.vehicle-card div {
+  display: grid;
+  gap: 3px;
+}
+
+.vehicle-card strong {
+  color: white;
+  font-size: 12px;
+}
+
+.vehicle-card span {
+  color: #9aafa2;
+  font-size: 11px;
+}
+
+.sidebar-bottom > p {
+  text-align: center;
+  color: #71897a;
+  font-size: 10px;
+  margin-top: 25px;
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+.topbar {
+  height: 76px;
+  background: white;
+  border-bottom: 1px solid #e9eeea;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 38px;
+}
+
+.breadcrumb,
+.topbar-right,
+.profile {
+  display: flex;
+  align-items: center;
+}
+
+.breadcrumb {
+  gap: 10px;
+  color: #8a968e;
+  font-size: 12px;
+}
+
+.breadcrumb strong {
+  color: #23342a;
+}
+
+.topbar-right {
+  gap: 22px;
+}
+
+.icon-button {
+  background: transparent;
+  border: 0;
+  color: #52645a;
+  display: grid;
+  place-items: center;
+}
+
+.profile {
+  gap: 10px;
+}
+
+.avatar {
+  width: 36px;
+  height: 36px;
+  background: #e1f5e9;
+  color: #16864f;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+.profile-info {
+  display: grid;
+  gap: 2px;
+}
+
+.profile-info strong {
+  font-size: 12px;
+}
+
+.profile-info span {
+  color: #8b978f;
+  font-size: 10px;
+}
+
+.mobile-menu {
+  display: none;
+}
+
+.content {
+  max-width: 1250px;
+  padding: 35px 38px;
+  margin: auto;
+}
+
+.welcome {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 27px;
+  gap: 15px;
+}
+
+.eyebrow {
+  color: #16945a;
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+}
+
+.welcome h1 {
+  font-size: 27px;
+  margin: 5px 0;
+  font-weight: 800;
+  color: #1b2c22;
+}
+
+.welcome p,
+.panel-heading p {
+  color: #87938b;
+  font-size: 12px;
+}
+
+.date-display {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: white;
+  border: 1px solid #e8eee9;
+  padding: 11px 14px;
+  border-radius: 8px;
+  color: #637168;
+  font-size: 11px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.stat-card,
+.panel {
+  background: white;
+  border: 1px solid #e9eee9;
+  border-radius: 12px;
+}
+
+.stat-card {
+  padding: 19px;
+}
+
+.stat-icon {
+  width: 39px;
+  height: 39px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 17px;
+}
+
+.green { background: #e2f6e9; color: #15945b; }
+.orange { background: #fff0dc; color: #d98b27; }
+.blue { background: #e5efff; color: #4786d9; }
+.purple { background: #f1eaff; color: #9365d6; }
+
+.stat-title {
+  display: block;
+  font-size: 11px;
+  color: #859188;
+}
+
+.stat-card h2 {
+  font-size: 23px;
+  margin: 7px 0 4px;
+  color: #1c3024;
+  font-weight: 800;
+}
+
+.stat-note {
+  color: #a0aaa3;
+  font-size: 10px;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 18px;
+  margin-bottom: 20px;
+}
+
+.panel {
+  padding: 22px;
+}
+
+.panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.panel-heading h3 {
+  font-size: 14px;
+  color: #25362b;
+  margin-bottom: 4px;
+}
+
+.status {
+  font-size: 10px;
+  padding: 6px 10px;
+  border-radius: 20px;
+}
+
+.pending {
+  color: #c48728;
+  background: #fff2db;
+}
+
+.active-status {
+  color: #168b52;
+  background: #e4f7eb;
+  display: inline-block;
+  margin-top: 5px;
+}
+
+.collection-amount {
+  margin-top: 28px;
+}
+
+.collection-amount > span,
+.vehicle-details span {
+  color: #8c9890;
+  font-size: 11px;
+}
+
+.collection-amount h2 {
+  font-size: 27px;
+  margin-top: 7px;
+  color: #1b3425;
+}
+
+.collection-amount small {
+  font-size: 13px;
+  color: #9aa59d;
+  font-weight: 500;
+}
+
+.progress-track {
+  height: 8px;
+  background: #eaf0eb;
+  border-radius: 10px;
+  margin-top: 22px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  width: 0%;
+  height: 100%;
+  background: #15945b;
+}
+
+.progress-labels {
+  display: flex;
+  justify-content: space-between;
+  color: #98a39b;
+  font-size: 10px;
+  margin-top: 9px;
+}
+
+.primary-button {
+  background: #15945b;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  padding: 11px 15px;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 23px;
+}
+
+.primary-button:hover {
+  background: #107c4b;
+}
+
+.vehicle-panel {
+  background: #fff;
+}
+
+.muted-icon {
+  color: #8d9a91;
+}
+
+.vehicle-info {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 25px;
+}
+
+.vehicle-image {
+  width: 65px;
+  height: 65px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: #e4f5e9;
+  color: #15945b;
+}
+
+.vehicle-info h3 {
+  font-size: 13px;
+}
+
+.vehicle-details {
+  display: flex;
+  justify-content: space-between;
+  border-top: 1px solid #edf0ed;
+  padding-top: 17px;
+  margin-top: 22px;
+  gap: 10px;
+}
+
+.vehicle-details div {
+  display: grid;
+  gap: 6px;
+}
+
+.vehicle-details strong {
+  font-size: 11px;
+}
+
+.text-button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  border: 0;
+  color: #15945b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.empty-state,
+.placeholder-panel {
+  text-align: center;
+  padding: 35px 10px;
+}
+
+.empty-icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 13px;
+  background: #e8f5ec;
+  color: #15945b;
+  border-radius: 50%;
+}
+
+.empty-state h3,
+.placeholder-panel h3 {
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+
+.empty-state p,
+.placeholder-panel p {
+  color: #929e95;
+  font-size: 11px;
+}
+
+footer {
+  display: flex;
+  justify-content: space-between;
+  color: #a0aaa3;
+  font-size: 10px;
+  padding: 27px 2px;
+}
+
+.placeholder-panel {
+  margin-top: 15px;
+}
+
+@media (max-width: 1050px) {
+  .stats-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .sidebar {
+    position: fixed;
+    z-index: 10;
+    inset: 0 auto 0 0;
+    transform: translateX(-100%);
+    transition: transform .25s ease;
+    width: 255px;
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .mobile-menu {
+    display: grid;
+  }
+
+  .topbar {
+    height: 65px;
+    padding: 0 17px;
+    gap: 12px;
+  }
+
+  .breadcrumb {
+    margin-right: auto;
+  }
+
+  .topbar-right {
+    gap: 13px;
+  }
+
+  .profile-info {
+    display: none;
+  }
+
+  .content {
+    padding: 25px 15px;
+  }
+
+  .welcome {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .welcome h1 {
+    font-size: 24px;
+  }
+
+  .stats-grid {
+    gap: 10px;
+  }
+
+  .stat-card {
+    padding: 14px;
+  }
+
+  .stat-card h2 {
+    font-size: 20px;
+  }
+
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .panel {
+    padding: 18px;
+  }
+
+  footer {
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 360px) {
+  .stat-card h2 {
+    font-size: 18px;
+  }
+
+  .stat-title {
+    font-size: 10px;
+  }
+}

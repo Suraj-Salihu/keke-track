@@ -1,0 +1,491 @@
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "./lib/supabase.js";
+import AuthGate from "./AuthGate.jsx";
+import {
+  Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, CalendarDays,
+  CarFront, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign,
+  ClipboardList, Download, FileText, Gauge, LayoutDashboard, LogOut, Menu,
+  Plus, Search, Settings, ShieldCheck, TrendingDown, TrendingUp, UserRound,
+  Wallet, Wrench, X
+} from "lucide-react";
+
+const initialRemittances = [
+  { id: 1, date: "2026-12-03", expected: 8000, received: 8000, note: "Daily remittance", status: "Paid" },
+  { id: 2, date: "2026-12-02", expected: 8000, received: 6000, note: "Driver paid partially", status: "Partial" },
+  { id: 3, date: "2026-12-01", expected: 8000, received: 8000, note: "Daily remittance", status: "Paid" },
+  { id: 4, date: "2026-11-30", expected: 8000, received: 0, note: "No payment received", status: "Unpaid" },
+  { id: 5, date: "2026-11-29", expected: 8000, received: 8000, note: "Daily remittance", status: "Paid" },
+];
+
+const initialTransactions = [
+  { id: 1, date: "2026-12-03", type: "Deposit", category: "Daily remittance", description: "Driver's daily payment", amount: 8000 },
+  { id: 2, date: "2026-12-02", type: "Deposit", category: "Daily remittance", description: "Part payment received", amount: 6000 },
+  { id: 3, date: "2026-12-02", type: "Expense", category: "Repair", description: "Tyre repair", amount: 3000 },
+  { id: 4, date: "2026-12-01", type: "Deposit", category: "Daily remittance", description: "Driver's daily payment", amount: 8000 },
+  { id: 5, date: "2026-11-30", type: "Deposit", category: "Daily remittance", description: "Driver payment", amount: 8000 },
+];
+
+const initialMaintenance = [
+  { id: 1, date: "2026-12-02", item: "Tyre repair", category: "Repair", cost: 3000, details: "Puncture repair", status: "Completed" },
+  { id: 2, date: "2026-11-25", item: "Engine oil", category: "Replacement", cost: 6500, details: "Engine oil changed", status: "Completed" },
+];
+
+const initialDebts = [
+  { id: 1, date: "2026-12-02", description: "Unpaid part of daily remittance", amount: 2000, paid: 0, source: "Driver", status: "Outstanding" },
+];
+
+const money = (n) => new Intl.NumberFormat("en-NG", {
+  style: "currency", currency: "NGN", maximumFractionDigits: 0
+}).format(Number(n || 0));
+
+const prettyDate = (value) => new Date(`${value}T12:00:00`).toLocaleDateString("en-NG", {
+  day: "2-digit", month: "short", year: "numeric"
+});
+
+const todayISO = () => new Date().toLocaleDateString("en-CA");
+
+function Status({ value }) {
+  const cls = value === "Paid" || value === "Completed" ? "good" :
+    value === "Partial" ? "warn" : "bad";
+  return <span className={`status ${cls}`}>{value}</span>;
+}
+
+function Modal({ title, onClose, children }) {
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <section className="modal">
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <button className="icon-btn" onClick={onClose} aria-label="Close"><X size={19} /></button>
+        </div>
+        {children}
+      </section>
+    </div>
+  );
+}
+
+function Field({ label, children }) {
+  return <label className="field"><span>{label}</span>{children}</label>;
+}
+
+function DashboardApp({ role, profile, onSignOut }) {
+  const [page, setPage] = useState("dashboard");
+  const [mobileNav, setMobileNav] = useState(false);
+  const [modal, setModal] = useState("");
+  const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [remittances, setRemittances] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [maintenance, setMaintenance] = useState([]);
+  const [debts, setDebts] = useState([]);
+  const [loadingData, setLoadingData] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [toast, setToast] = useState("");
+  const [form, setForm] = useState({ date: todayISO(), expected: "8000", received: "", note: "", description: "", amount: "", category: "Repair", item: "", details: "" });
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadDashboardData() {
+      setLoadingData(true);
+      setLoadError("");
+
+      try {
+        const [remittanceResult, transactionResult, maintenanceResult, debtResult] =
+          await Promise.all([
+            supabase.from("remittances").select("*").eq("vehicle_id", 1).order("remittance_date", { ascending: false }),
+            supabase.from("transactions").select("*").eq("vehicle_id", 1).order("transaction_date", { ascending: false }),
+            supabase.from("maintenance").select("*").eq("vehicle_id", 1).order("maintenance_date", { ascending: false }),
+            supabase.from("debts").select("*").eq("vehicle_id", 1).order("created_at", { ascending: false })
+          ]);
+
+        const error =
+          remittanceResult.error ||
+          transactionResult.error ||
+          maintenanceResult.error ||
+          debtResult.error;
+
+        if (error) throw error;
+
+        if (cancelled) return;
+
+        setRemittances((remittanceResult.data || []).map(row => {
+          const expected = Number(row.expected_amount || 0);
+          const received = Number(row.received_amount || 0);
+
+          return {
+            id: row.id,
+            date: row.remittance_date,
+            expected,
+            received,
+            note: row.notes || "Daily remittance",
+            status: received >= expected ? "Paid" : received > 0 ? "Partial" : "Unpaid"
+          };
+        }));
+
+        setTransactions((transactionResult.data || []).map(row => ({
+          id: row.id,
+          date: row.transaction_date,
+          type: row.transaction_type,
+          category: row.category,
+          description: row.description || row.category,
+          amount: Number(row.amount || 0)
+        })));
+
+        setMaintenance((maintenanceResult.data || []).map(row => ({
+          id: row.id,
+          date: row.maintenance_date,
+          item: row.maintenance_type,
+          category: row.maintenance_type,
+          details: row.description,
+          cost: Number(row.cost || 0),
+          status: "Completed"
+        })));
+
+        setDebts((debtResult.data || []).map(row => ({
+          id: row.id,
+          date: row.created_at?.slice(0, 10) || "",
+          description: row.notes || "Outstanding debt",
+          source: row.debtor_name,
+          amount: Number(row.original_amount || 0),
+          paid: Number(row.amount_paid || 0),
+          status: Number(row.outstanding_amount || 0) <= 0 ? "Settled" : "Outstanding"
+        })));
+      } catch (error) {
+        if (!cancelled) {
+          setLoadError(error.message || "Could not load dashboard data.");
+        }
+      } finally {
+        if (!cancelled) setLoadingData(false);
+      }
+    }
+
+    loadDashboardData();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const isOwner = role === "owner";
+  const nav = [
+    { id: "dashboard", label: "Overview", icon: LayoutDashboard },
+    { id: "remittances", label: "Daily remittances", icon: CircleDollarSign },
+    { id: "transactions", label: "Cash ledger", icon: Wallet },
+    { id: "maintenance", label: "Repairs & replacements", icon: Wrench },
+    { id: "debts", label: "Outstanding debts", icon: ClipboardList },
+    { id: "reports", label: "Reports", icon: FileText },
+    { id: "settings", label: "Keke details", icon: Settings },
+  ];
+
+  const totals = useMemo(() => {
+    const received = transactions.filter(t => t.type === "Deposit").reduce((s, t) => s + t.amount, 0);
+    const spent = transactions.filter(t => t.type === "Expense").reduce((s, t) => s + t.amount, 0);
+    const transferred = transactions.filter(t => t.type === "Transfer").reduce((s, t) => s + t.amount, 0);
+    const outstanding = debts.reduce((s, d) => s + Math.max(0, d.amount - d.paid), 0);
+    const expectedToday = 8000;
+    const todayReceived = remittances.filter(r => r.date === todayISO()).reduce((s, r) => s + r.received, 0);
+    return { received, spent, transferred, cash: received - spent - transferred, outstanding, expectedToday, todayReceived };
+  }, [transactions, debts, remittances]);
+
+  const notify = (message) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2600);
+  };
+
+  const resetForm = () => setForm({ date: todayISO(), expected: "8000", received: "", note: "", description: "", amount: "", category: "Repair", item: "", details: "" });
+
+  const addRemittance = (e) => {
+    e.preventDefault();
+    const expected = Number(form.expected);
+    const received = Number(form.received);
+    if (!Number.isFinite(expected) || expected < 0 || !Number.isFinite(received) || received < 0) return notify("Enter valid amounts.");
+    const row = { id: Date.now(), date: form.date, expected, received, note: form.note || "Daily remittance", status: received >= expected ? "Paid" : received > 0 ? "Partial" : "Unpaid" };
+    setRemittances(prev => [row, ...prev]);
+    if (received > 0) setTransactions(prev => [{ id: Date.now() + 1, date: form.date, type: "Deposit", category: "Daily remittance", description: row.note, amount: received }, ...prev]);
+    const shortfall = Math.max(0, expected - received);
+    if (shortfall > 0) setDebts(prev => [{ id: Date.now() + 2, date: form.date, description: `Outstanding remittance (${prettyDate(form.date)})`, amount: shortfall, paid: 0, source: "Driver", status: "Outstanding" }, ...prev]);
+    setModal("");
+    resetForm();
+    notify("Remittance recorded.");
+  };
+
+  const addTransaction = (e) => {
+    e.preventDefault();
+    const amount = Number(form.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return notify("Enter an amount greater than zero.");
+    const type = form.category === "Owner transfer" ? "Transfer" : form.category === "Deposit" ? "Deposit" : "Expense";
+    setTransactions(prev => [{ id: Date.now(), date: form.date, type, category: form.category, description: form.description || form.category, amount }, ...prev]);
+    setModal("");
+    resetForm();
+    notify("Cash transaction recorded.");
+  };
+
+  const addMaintenance = (e) => {
+    e.preventDefault();
+    const cost = Number(form.amount);
+    if (!form.item.trim() || !Number.isFinite(cost) || cost < 0) return notify("Enter an item and valid cost.");
+    const item = { id: Date.now(), date: form.date, item: form.item, category: form.category, cost, details: form.details, status: "Completed" };
+    setMaintenance(prev => [item, ...prev]);
+    if (cost > 0) setTransactions(prev => [{ id: Date.now() + 1, date: form.date, type: "Expense", category: form.category, description: `${form.item}${form.details ? ` — ${form.details}` : ""}`, amount: cost }, ...prev]);
+    setModal("");
+    resetForm();
+    notify("Maintenance record added.");
+  };
+
+  const addDebtPayment = (debt) => {
+    const remaining = Math.max(0, debt.amount - debt.paid);
+    const value = Number(window.prompt(`Enter amount received towards ${money(remaining)} outstanding:`));
+    if (!Number.isFinite(value) || value <= 0 || value > remaining) return;
+    setDebts(prev => prev.map(d => d.id === debt.id ? { ...d, paid: d.paid + value, status: d.paid + value >= d.amount ? "Settled" : "Outstanding" } : d));
+    setTransactions(prev => [{ id: Date.now(), date: todayISO(), type: "Deposit", category: "Debt repayment", description: `Repayment: ${debt.description}`, amount: value }, ...prev]);
+    notify("Debt repayment recorded.");
+  };
+
+  const filteredTransactions = transactions.filter(t =>
+    (!search || `${t.description} ${t.category} ${t.type}`.toLowerCase().includes(search.toLowerCase())) &&
+    (!dateFilter || t.date === dateFilter)
+  );
+
+  const openPage = (id) => { setPage(id); setMobileNav(false); setSearch(""); setDateFilter(""); };
+  const title = nav.find(n => n.id === page)?.label || "Overview";
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileNav ? "open" : ""}`}>
+        <div className="brand">
+          <div className="brand-mark"><CarFront size={22} /></div>
+          <div><strong>KEKE TRACK</strong><small>Management system</small></div>
+          <button className="mobile-close icon-btn" onClick={() => setMobileNav(false)}><X size={19} /></button>
+        </div>
+        <div className="workspace-label">WORKSPACE</div>
+        <nav className="nav-list">
+          {nav.map(item => {
+            const Icon = item.icon;
+            return <button key={item.id} className={`nav-item ${page === item.id ? "active" : ""}`} onClick={() => openPage(item.id)}>
+              <Icon size={18} /><span>{item.label}</span>
+            </button>;
+          })}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="vehicle-mini"><div className="vehicle-icon"><CarFront size={18} /></div><div><b>My Keke Napep</b><small>Single vehicle account</small></div></div>
+          <button className="nav-item logout" onClick={onSignOut}>
+            <LogOut size={18} /><span>Sign out</span>
+          </button>
+        </div>
+      </aside>
+
+      {mobileNav && <button className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
+
+      <main className="main-area">
+        <header className="topbar">
+          <button className="icon-btn menu-toggle" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Menu size={21} /></button>
+          <div className="breadcrumb"><span>KEKE TRACK</span><ChevronRight size={14} /><b>{title}</b></div>
+          <div className="top-actions">
+            <span className={`role-chip ${isOwner ? "owner" : ""}`}>{isOwner ? "Owner view" : "Administrator"}</span>
+            <button className="avatar" title={profile?.full_name || (isOwner ? "Owner account" : "Administrator account")}>{(profile?.full_name || (isOwner ? "Owner" : "Administrator")).charAt(0).toUpperCase()}</button>
+          </div>
+        </header>
+
+        <div className="content">
+          {loadingData ? (
+            <div className="data-status" role="status">Loading records from Supabase...</div>
+          ) : loadError ? (
+            <div className="data-status error" role="alert">Database error: {loadError}</div>
+          ) : (
+            <div className="data-status success" role="status">Records loaded from Supabase.</div>
+          )}
+          <div className="page-heading">
+            <div><p className="eyebrow">{isOwner ? "OWNER PORTAL" : "ADMINISTRATOR WORKSPACE"}</p><h1>{page === "dashboard" ? "Good day" : title}</h1><p className="subheading">{page === "dashboard" ? "Here is the latest picture of your Keke's finances." : pageDescription(page)}</p></div>
+            {!isOwner && <button className="primary-btn" onClick={() => { resetForm(); setModal(page === "maintenance" ? "maintenance" : page === "transactions" ? "transaction" : "remittance"); }}><Plus size={17} />{page === "maintenance" ? "Add maintenance" : page === "transactions" ? "Add transaction" : "Record payment"}</button>}
+          </div>
+
+          {page === "dashboard" && <Dashboard totals={totals} remittances={remittances} transactions={transactions} maintenance={maintenance} debts={debts} isOwner={isOwner} onNavigate={openPage} />}
+          {page === "remittances" && <Remittances rows={remittances} isOwner={isOwner} onAdd={() => { resetForm(); setModal("remittance"); }} />}
+          {page === "transactions" && <Transactions rows={filteredTransactions} search={search} setSearch={setSearch} dateFilter={dateFilter} setDateFilter={setDateFilter} isOwner={isOwner} />}
+          {page === "maintenance" && <Maintenance rows={maintenance} isOwner={isOwner} onAdd={() => { resetForm(); setModal("maintenance"); }} />}
+          {page === "debts" && <Debts rows={debts} isOwner={isOwner} onPayment={addDebtPayment} />}
+          {page === "reports" && <Reports remittances={remittances} transactions={transactions} debts={debts} totals={totals} />}
+          {page === "settings" && <SettingsPage isOwner={isOwner} />}
+          <footer className="footer">Keke Track <span>•</span> Financial records made clear</footer>
+        </div>
+      </main>
+
+      {modal === "remittance" && !isOwner && <Modal title="Record daily remittance" onClose={() => setModal("")}>
+        <form onSubmit={addRemittance} className="form-grid">
+          <Field label="Date"><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} required /></Field>
+          <Field label="Expected amount (₦)"><input type="number" min="0" value={form.expected} onChange={e => setForm({ ...form, expected: e.target.value })} required /></Field>
+          <Field label="Amount actually received (₦)"><input type="number" min="0" value={form.received} onChange={e => setForm({ ...form, received: e.target.value })} required placeholder="e.g. 8000" /></Field>
+          <Field label="Note"><input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="Optional note" /></Field>
+          <div className="form-actions"><button type="button" className="secondary-btn" onClick={() => setModal("")}>Cancel</button><button className="primary-btn" type="submit"><Check size={16} />Save payment</button></div>
+        </form>
+      </Modal>}
+
+      {modal === "transaction" && !isOwner && <Modal title="Add cash transaction" onClose={() => setModal("")}>
+        <form onSubmit={addTransaction} className="form-grid">
+          <Field label="Date"><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} required /></Field>
+          <Field label="Transaction category"><select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}><option>Deposit</option><option>Withdrawal</option><option>Owner transfer</option><option>Other expense</option></select></Field>
+          <Field label="Amount (₦)"><input type="number" min="1" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} required /></Field>
+          <Field label="Description"><input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="What was this transaction for?" /></Field>
+          <p className="form-hint">Deposits increase cash held. Withdrawals, expenses and transfers reduce it.</p>
+          <div className="form-actions"><button type="button" className="secondary-btn" onClick={() => setModal("")}>Cancel</button><button className="primary-btn" type="submit"><Check size={16} />Save transaction</button></div>
+        </form>
+      </Modal>}
+
+      {modal === "maintenance" && !isOwner && <Modal title="Add repair or replacement" onClose={() => setModal("")}>
+        <form onSubmit={addMaintenance} className="form-grid">
+          <Field label="Date"><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} required /></Field>
+          <Field label="Record type"><select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}><option>Repair</option><option>Replacement</option><option>Routine service</option></select></Field>
+          <Field label="Item / work done"><input value={form.item} onChange={e => setForm({ ...form, item: e.target.value })} required placeholder="e.g. Tyre, engine oil" /></Field>
+          <Field label="Cost (₦)"><input type="number" min="0" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} required /></Field>
+          <Field label="Details"><textarea rows="3" value={form.details} onChange={e => setForm({ ...form, details: e.target.value })} placeholder="Mechanic, parts, reason, receipt reference..." /></Field>
+          <div className="form-actions"><button type="button" className="secondary-btn" onClick={() => setModal("")}>Cancel</button><button className="primary-btn" type="submit"><Check size={16} />Save record</button></div>
+        </form>
+      </Modal>}
+
+      {toast && <div className="toast"><Check size={16} />{toast}</div>}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AuthGate>
+      {({ profile, onSignOut }) => (
+        <DashboardApp
+          role={profile.role}
+          profile={profile}
+          onSignOut={onSignOut}
+        />
+      )}
+    </AuthGate>
+  );
+}
+
+function pageDescription(page) {
+  return ({
+    remittances: "Track the daily amount expected from the driver and what was actually received.",
+    transactions: "A chronological record of cash received, spending, withdrawals and owner transfers.",
+    maintenance: "Keep a history of repairs, servicing and replaced parts.",
+    debts: "Monitor unpaid remittances and repayments.",
+    reports: "Review the financial activity and share a clear daily summary.",
+    settings: "Basic information about this vehicle and the account."
+  })[page] || "";
+}
+
+function StatCard({ label, value, icon: Icon, tone = "blue", hint }) {
+  return <div className="stat-card"><div className={`stat-icon ${tone}`}><Icon size={19} /></div><span className="stat-label">{label}</span><strong>{value}</strong><small>{hint}</small></div>;
+}
+
+function Dashboard({ totals, remittances, transactions, maintenance, debts, isOwner, onNavigate }) {
+  const latest = [...transactions].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+  const todayRow = remittances.find(r => r.date === todayISO());
+  return <>
+    <div className="stat-grid">
+      <StatCard label="Cash currently held" value={money(totals.cash)} icon={Wallet} tone="teal" hint="After recorded expenses and transfers" />
+      <StatCard label="Received today" value={money(totals.todayReceived)} icon={ArrowDownLeft} tone="green" hint={`Expected: ${money(totals.expectedToday)}`} />
+      <StatCard label="Outstanding debts" value={money(totals.outstanding)} icon={ClipboardList} tone="orange" hint="Unpaid balances" />
+      <StatCard label="Maintenance records" value={maintenance.length} icon={Wrench} tone="purple" hint="Repairs and replacements" />
+    </div>
+    <div className="dashboard-grid">
+      <section className="panel">
+        <div className="panel-title"><div><h2>Today's remittance</h2><p>Daily driver payment overview</p></div><button className="text-btn" onClick={() => onNavigate("remittances")}>View all <ChevronRight size={15}/></button></div>
+        <div className="today-payment">
+          <div><span>Expected</span><strong>{money(todayRow?.expected ?? 8000)}</strong></div>
+          <div><span>Received</span><strong className="green-text">{money(todayRow?.received ?? 0)}</strong></div>
+          <div><span>Remaining</span><strong className="orange-text">{money(Math.max(0, (todayRow?.expected ?? 8000) - (todayRow?.received ?? 0)))}</strong></div>
+        </div>
+        <div className="progress-track"><div style={{ width: `${Math.min(100, ((todayRow?.received ?? 0) / (todayRow?.expected ?? 8000)) * 100)}%` }} /></div>
+        <p className="muted-note">{todayRow ? `Recorded on ${prettyDate(todayRow.date)}` : "No payment has been recorded for today yet."}</p>
+      </section>
+      <section className="panel">
+        <div className="panel-title"><div><h2>Financial summary</h2><p>All recorded transactions</p></div><Activity size={19} className="muted-icon"/></div>
+        <div className="summary-row"><span><i className="dot green-dot"/>Total received</span><b>{money(totals.received)}</b></div>
+        <div className="summary-row"><span><i className="dot red-dot"/>Expenses</span><b>{money(totals.spent)}</b></div>
+        <div className="summary-row"><span><i className="dot blue-dot"/>Owner transfers</span><b>{money(totals.transferred)}</b></div>
+        <div className="summary-row total"><span>Cash held</span><b>{money(totals.cash)}</b></div>
+      </section>
+    </div>
+    <section className="panel table-panel">
+      <div className="panel-title"><div><h2>Recent activity</h2><p>Latest financial entries</p></div><button className="text-btn" onClick={() => onNavigate("transactions")}>Full ledger <ChevronRight size={15}/></button></div>
+      <TransactionTable rows={latest} />
+    </section>
+    <div className="bottom-grid">
+      <section className="panel mini-panel"><div className="panel-title"><div><h2>Maintenance</h2><p>Latest vehicle work</p></div><Wrench size={18} className="muted-icon"/></div>
+        {maintenance.slice(0, 2).map(m => <div className="mini-row" key={m.id}><div><b>{m.item}</b><small>{prettyDate(m.date)} · {m.category}</small></div><strong>{money(m.cost)}</strong></div>)}
+        {!maintenance.length && <p className="empty-text">No maintenance records yet.</p>}
+      </section>
+      <section className="panel mini-panel"><div className="panel-title"><div><h2>Outstanding items</h2><p>Amounts yet to be settled</p></div><ClipboardList size={18} className="muted-icon"/></div>
+        {debts.filter(d => d.amount > d.paid).slice(0, 2).map(d => <div className="mini-row" key={d.id}><div><b>{d.description}</b><small>{prettyDate(d.date)}</small></div><strong className="orange-text">{money(d.amount - d.paid)}</strong></div>)}
+        {!debts.some(d => d.amount > d.paid) && <p className="empty-text">No outstanding debts.</p>}
+      </section>
+    </div>
+    {isOwner && <div className="notice"><ShieldCheck size={18}/><span>You are viewing the owner portal. Financial records are read-only in this preview.</span></div>}
+  </>;
+}
+
+function TransactionTable({ rows }) {
+  if (!rows.length) return <div className="empty-state">No transactions found.</div>;
+  return <div className="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th className="align-right">Amount</th></tr></thead><tbody>
+    {rows.map(t => <tr key={t.id}><td>{prettyDate(t.date)}</td><td className="strong-cell">{t.description}</td><td>{t.category}</td><td><span className={`type-pill ${t.type.toLowerCase()}`}>{t.type}</span></td><td className={`align-right amount ${t.type === "Deposit" ? "positive" : "negative"}`}>{t.type === "Deposit" ? "+" : "−"}{money(t.amount)}</td></tr>)}
+  </tbody></table></div>;
+}
+
+function Remittances({ rows, isOwner, onAdd }) {
+  const expected = rows.reduce((s, r) => s + r.expected, 0);
+  const received = rows.reduce((s, r) => s + r.received, 0);
+  return <>
+    <div className="stat-grid compact-stats">
+      <StatCard label="Total expected" value={money(expected)} icon={TrendingUp} tone="blue" hint="Across displayed records"/>
+      <StatCard label="Total received" value={money(received)} icon={ArrowDownLeft} tone="green" hint="Confirmed payments"/>
+      <StatCard label="Outstanding" value={money(Math.max(0, expected - received))} icon={TrendingDown} tone="orange" hint="Expected less received"/>
+    </div>
+    <section className="panel table-panel"><div className="panel-title"><div><h2>Daily payment history</h2><p>Expected versus actual remittance</p></div>{!isOwner && <button className="primary-btn small" onClick={onAdd}><Plus size={15}/>Record payment</button>}</div>
+      <div className="table-wrap"><table><thead><tr><th>Date</th><th>Expected</th><th>Received</th><th>Outstanding</th><th>Status</th><th>Note</th></tr></thead><tbody>
+        {rows.map(r => <tr key={r.id}><td>{prettyDate(r.date)}</td><td>{money(r.expected)}</td><td className="positive">{money(r.received)}</td><td className="amount">{money(Math.max(0, r.expected - r.received))}</td><td><Status value={r.status}/></td><td>{r.note}</td></tr>)}
+      </tbody></table></div>
+    </section>
+  </>;
+}
+
+function Transactions({ rows, search, setSearch, dateFilter, setDateFilter, isOwner }) {
+  return <section className="panel table-panel"><div className="toolbar">
+    <div className="search-box"><Search size={17}/><input placeholder="Search description or category..." value={search} onChange={e => setSearch(e.target.value)}/></div>
+    <input className="date-filter" type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} aria-label="Filter by date"/>
+  </div><TransactionTable rows={rows}/><p className="table-footnote">{rows.length} transaction(s) shown. {isOwner ? "Read-only owner view." : "Live database records."}</p></section>;
+}
+
+function Maintenance({ rows, isOwner, onAdd }) {
+  return <section className="panel table-panel"><div className="panel-title"><div><h2>Vehicle maintenance history</h2><p>Repairs, parts replacements and routine service</p></div>{!isOwner && <button className="primary-btn small" onClick={onAdd}><Plus size={15}/>Add record</button>}</div>
+    <div className="table-wrap"><table><thead><tr><th>Date</th><th>Item / work</th><th>Type</th><th>Details</th><th className="align-right">Cost</th><th>Status</th></tr></thead><tbody>
+      {rows.map(r => <tr key={r.id}><td>{prettyDate(r.date)}</td><td className="strong-cell">{r.item}</td><td>{r.category}</td><td>{r.details || "—"}</td><td className="align-right">{money(r.cost)}</td><td><Status value={r.status}/></td></tr>)}
+    </tbody></table></div>
+    {!rows.length && <div className="empty-state">No maintenance records yet.</div>}
+  </section>;
+}
+
+function Debts({ rows, isOwner, onPayment }) {
+  const active = rows.filter(d => d.amount > d.paid);
+  return <section className="panel table-panel"><div className="panel-title"><div><h2>Outstanding balances</h2><p>Unpaid remittances and other amounts owed</p></div><span className="count-pill">{active.length} active</span></div>
+    <div className="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Source</th><th>Original amount</th><th>Paid</th><th>Remaining</th><th>Status</th>{!isOwner && <th>Action</th>}</tr></thead><tbody>
+      {rows.map(d => <tr key={d.id}><td>{prettyDate(d.date)}</td><td className="strong-cell">{d.description}</td><td>{d.source}</td><td>{money(d.amount)}</td><td>{money(d.paid)}</td><td className="amount">{money(Math.max(0, d.amount - d.paid))}</td><td><Status value={d.amount <= d.paid ? "Settled" : "Outstanding"}/></td>{!isOwner && <td>{d.amount > d.paid && <button className="text-btn" onClick={() => onPayment(d)}>Record payment</button>}</td>}</tr>)}
+    </tbody></table></div>
+    {!rows.length && <div className="empty-state">No debts recorded.</div>}
+  </section>;
+}
+
+function Reports({ remittances, transactions, debts, totals }) {
+  const today = todayISO();
+  const todayRemits = remittances.filter(r => r.date === today);
+  const todayTx = transactions.filter(t => t.date === today);
+  const todayReceived = todayTx.filter(t => t.type === "Deposit").reduce((s, t) => s + t.amount, 0);
+  const todayExpenses = todayTx.filter(t => t.type === "Expense").reduce((s, t) => s + t.amount, 0);
+  const todayTransfers = todayTx.filter(t => t.type === "Transfer").reduce((s, t) => s + t.amount, 0);
+  const reportText = `KEKE TRACK — DAILY REPORT\nDate: ${prettyDate(today)}\nExpected: ${money(todayRemits.reduce((s,r)=>s+r.expected,0) || 8000)}\nReceived: ${money(todayReceived)}\nExpenses: ${money(todayExpenses)}\nOwner transfers: ${money(todayTransfers)}\nCash currently held: ${money(totals.cash)}\nOutstanding debts: ${money(totals.outstanding)}`;
+  return <div className="report-layout"><section className="panel report-card"><div className="report-brand"><div className="brand-mark"><CarFront size={22}/></div><div><b>KEKE TRACK</b><small>DAILY FINANCIAL STATEMENT</small></div></div><p className="report-date">{prettyDate(today)}</p><div className="report-line"><span>Expected remittance today</span><b>{money(todayRemits.reduce((s,r)=>s+r.expected,0) || 8000)}</b></div><div className="report-line"><span>Money received today</span><b className="positive">{money(todayReceived)}</b></div><div className="report-line"><span>Expenses today</span><b>{money(todayExpenses)}</b></div><div className="report-line"><span>Transferred to owner today</span><b>{money(todayTransfers)}</b></div><div className="report-line highlight"><span>Cash currently held</span><b>{money(totals.cash)}</b></div><div className="report-line"><span>Outstanding debts</span><b className="orange-text">{money(totals.outstanding)}</b></div><p className="report-disclaimer">This statement reflects entries currently recorded in Keke Track.</p><button className="primary-btn full-btn" onClick={() => { if (navigator.share) navigator.share({ title: "Keke Track Daily Report", text: reportText }); else if (navigator.clipboard) navigator.clipboard.writeText(reportText).then(() => alert("Report copied. You can paste it into WhatsApp.")); else alert(reportText); }}><ArrowLeftRight size={16}/>Share daily report</button></section>
+    <section className="panel report-help"><FileText size={24}/><h3>Daily reporting</h3><p>Use this statement to update the owner. The report is generated from the records currently entered in the app.</p><div className="notice"><ShieldCheck size={17}/><span>Before sending, check that today's cash received, expenses and transfers have all been entered correctly.</span></div></section></div>;
+}
+
+function SettingsPage({ isOwner }) {
+  return <div className="settings-grid"><section className="panel settings-card"><div className="settings-icon"><CarFront size={22}/></div><h2>Vehicle information</h2><p className="muted-note">Basic details for the vehicle being tracked.</p><div className="setting-line"><span>Vehicle</span><b>Keke Napep</b></div><div className="setting-line"><span>Daily remittance target</span><b>{money(8000)}</b></div><div className="setting-line"><span>Driver access</span><b>No account</b></div><div className="setting-line"><span>Record manager</span><b>Administrator</b></div></section><section className="panel settings-card"><div className="settings-icon"><UserRound size={22}/></div><h2>Account access</h2><p className="muted-note">The owner can review records. The administrator enters and manages them.</p><div className="setting-line"><span>Current access</span><b>{isOwner ? "Owner — read only" : "Administrator"}</b></div><div className="setting-line"><span>Driver portal</span><b>Not enabled</b></div><div className="notice"><ShieldCheck size={17}/><span>Real account permissions and sign-in will be configured during backend integration.</span></div></section></div>;
+}
