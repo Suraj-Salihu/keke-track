@@ -70,6 +70,38 @@ function Field({ label, children }) {
 
 function DashboardApp({ role, profile, onSignOut }) {
   const [page, setPage] = useState("dashboard");
+  const [installPrompt, setInstallPrompt] = useState(null);
+
+  useEffect(() => {
+    const handleInstallAvailable = (event) => {
+      event.preventDefault();
+      setInstallPrompt(event);
+    };
+
+    const handleInstalled = () => {
+      setInstallPrompt(null);
+    };
+
+    window.addEventListener("beforeinstallprompt", handleInstallAvailable);
+    window.addEventListener("appinstalled", handleInstalled);
+
+    return () => {
+      window.removeEventListener("beforeinstallprompt", handleInstallAvailable);
+      window.removeEventListener("appinstalled", handleInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+
+    await installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+
+    if (outcome === "accepted") {
+      setInstallPrompt(null);
+    }
+  };
+
   const [mobileNav, setMobileNav] = useState(false);
   const [modal, setModal] = useState("");
   const [selectedDebt, setSelectedDebt] = useState(null);
@@ -516,6 +548,11 @@ function DashboardApp({ role, profile, onSignOut }) {
           <div className="breadcrumb"><span>KEKE TRACK</span><ChevronRight size={14} /><b>{title}</b></div>
           <div className="top-actions">
             <span className={`role-chip ${isOwner ? "owner" : ""}`}>{isOwner ? "Owner view" : "Administrator"}</span>
+            {installPrompt && (
+              <button className="primary-btn install-btn" onClick={handleInstallApp}>
+                <Download size={16} /> Install App
+              </button>
+            )}
             <button className="avatar" title={profile?.full_name || (isOwner ? "Owner account" : "Administrator account")}>{(profile?.full_name || (isOwner ? "Owner" : "Administrator")).charAt(0).toUpperCase()}</button>
           </div>
         </header>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#071827"/>
+  <rect x="42" y="42" width="428" height="428" rx="92" fill="#00F2FE" opacity=".12"/>
+  <path d="M112 300h288l-24-92a36 36 0 0 0-35-27H171a36 36 0 0 0-35 27z" fill="#00F2FE"/>
+  <path d="M145 300v-92h222v92" fill="none" stroke="#071827" stroke-width="18" stroke-linejoin="round"/>
+  <circle cx="165" cy="340" r="38" fill="#fff"/>
+  <circle cx="347" cy="340" r="38" fill="#fff"/>
+  <circle cx="165" cy="340" r="17" fill="#071827"/>
+  <circle cx="347" cy="340" r="17" fill="#071827"/>
+  <path d="M196 245h120M256 218v54" stroke="#071827" stroke-width="18" stroke-linecap="round"/>
+  <text x="256" y="430" font-family="Arial,sans-serif" font-size="43" font-weight="bold" text-anchor="middle" fill="#fff">KEKE</text>
+</svg>
