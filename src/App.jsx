@@ -72,6 +72,11 @@ function DashboardApp({ role, profile, onSignOut }) {
   const [page, setPage] = useState("dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [modal, setModal] = useState("");
+  const [selectedDebt, setSelectedDebt] = useState(null);
+  const [selectedTransaction, setSelectedTransaction] = useState(null);
+  const [resetConfirm, setResetConfirm] = useState(false);
+  const [resetPhrase, setResetPhrase] = useState("");
+  const [repaymentAmount, setRepaymentAmount] = useState("");
   const [search, setSearch] = useState("");
   const [dateFilter, setDateFilter] = useState("");
   const [remittances, setRemittances] = useState([]);
@@ -125,8 +130,18 @@ function DashboardApp({ role, profile, onSignOut }) {
 
         setTransactions((transactionResult.data || []).map(row => ({
           id: row.id,
+          transactionType: row.transaction_type,
+          remittanceId: row.remittance_id,
+          maintenanceId: row.maintenance_id,
+          debtId: row.debt_id,
           date: row.transaction_date,
-          type: row.transaction_type,
+          type: ({
+            deposit: "Deposit",
+            expense: "Expense",
+            owner_transfer: "Transfer",
+            debt_repayment: "Deposit",
+            other_income: "Deposit"
+          })[row.transaction_type] || row.transaction_type,
           category: row.category,
           description: row.description || row.category,
           amount: Number(row.amount || 0)
@@ -193,54 +208,272 @@ function DashboardApp({ role, profile, onSignOut }) {
     window.setTimeout(() => setToast(""), 2600);
   };
 
+  const resetTestData = () => {
+    if (isOwner) return notify("Access denied.");
+
+    setResetPhrase("");
+    setResetConfirm(true);
+  };
+
+  const confirmResetTestData = async () => {
+    if (isOwner) return notify("Access denied.");
+
+    if (resetPhrase !== "RESET TEST DATA") {
+      return notify("Enter the exact confirmation phrase.");
+    }
+
+    try {
+      const { data, error } = await supabase.rpc("reset_keke_test_data");
+
+      if (error) throw error;
+
+      setResetConfirm(false);
+      notify(
+        `Reset successful. Deleted: ${data.transactions_deleted} transactions, ${data.debts_deleted} debts, ${data.maintenance_deleted} maintenance records and ${data.remittances_deleted} remittances.`
+      );
+
+      window.setTimeout(() => window.location.reload(), 1200);
+    } catch (error) {
+      notify("Could not reset test data: " + error.message);
+    }
+  };
+
   const resetForm = () => setForm({ date: todayISO(), expected: "8000", received: "", note: "", description: "", amount: "", category: "Repair", item: "", details: "" });
 
-  const addRemittance = (e) => {
+  const addRemittance = async (e) => {
     e.preventDefault();
+
     const expected = Number(form.expected);
     const received = Number(form.received);
-    if (!Number.isFinite(expected) || expected < 0 || !Number.isFinite(received) || received < 0) return notify("Enter valid amounts.");
-    const row = { id: Date.now(), date: form.date, expected, received, note: form.note || "Daily remittance", status: received >= expected ? "Paid" : received > 0 ? "Partial" : "Unpaid" };
-    setRemittances(prev => [row, ...prev]);
-    if (received > 0) setTransactions(prev => [{ id: Date.now() + 1, date: form.date, type: "Deposit", category: "Daily remittance", description: row.note, amount: received }, ...prev]);
-    const shortfall = Math.max(0, expected - received);
-    if (shortfall > 0) setDebts(prev => [{ id: Date.now() + 2, date: form.date, description: `Outstanding remittance (${prettyDate(form.date)})`, amount: shortfall, paid: 0, source: "Driver", status: "Outstanding" }, ...prev]);
-    setModal("");
-    resetForm();
-    notify("Remittance recorded.");
+
+    if (!Number.isFinite(expected) || expected <= 0 ||
+        !Number.isFinite(received) || received < 0) {
+      return notify("Enter valid amounts.");
+    }
+
+    try {
+      const { error } = await supabase.rpc("record_keke_remittance", {
+        p_date: form.date,
+        p_expected: expected,
+        p_received: received,
+        p_notes: form.note || "Daily remittance"
+      });
+
+      if (error) throw error;
+
+      setModal("");
+      resetForm();
+      notify("Remittance saved successfully.");
+
+      window.location.reload();
+    } catch (error) {
+      notify("Could not save remittance: " + error.message);
+    }
   };
 
-  const addTransaction = (e) => {
+  const editTransaction = (transaction) => {
+  if (isOwner || transaction.transactionType !== "owner_transfer") return;
+
+  setSelectedTransaction(transaction);
+
+  setForm({
+    date: transaction.date,
+    expected: "8000",
+    received: "",
+    note: "",
+    description: transaction.description,
+    amount: String(transaction.amount),
+    category: "Owner transfer",
+    item: "",
+    details: ""
+  });
+
+  setModal("transaction");
+};
+  const addTransaction = async (e) => {
     e.preventDefault();
+
     const amount = Number(form.amount);
-    if (!Number.isFinite(amount) || amount <= 0) return notify("Enter an amount greater than zero.");
-    const type = form.category === "Owner transfer" ? "Transfer" : form.category === "Deposit" ? "Deposit" : "Expense";
-    setTransactions(prev => [{ id: Date.now(), date: form.date, type, category: form.category, description: form.description || form.category, amount }, ...prev]);
-    setModal("");
-    resetForm();
-    notify("Cash transaction recorded.");
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return notify("Enter an amount greater than zero.");
+    }
+
+    const type =
+      form.category === "Owner transfer" ? "owner_transfer" :
+      form.category === "Deposit" ? "deposit" :
+      "expense";
+
+    try {
+      const { error } = await supabase
+        .from("transactions")
+        .insert({
+          vehicle_id: 1,
+          transaction_date: form.date,
+          transaction_type: type,
+          category: form.category,
+          description: form.description || form.category,
+          amount
+        });
+
+      if (error) throw error;
+
+      setModal("");
+      resetForm();
+      notify("Cash transaction saved successfully.");
+
+      window.location.reload();
+    } catch (error) {
+      notify("Could not save transaction: " + error.message);
+    }
   };
 
-  const addMaintenance = (e) => {
-    e.preventDefault();
-    const cost = Number(form.amount);
-    if (!form.item.trim() || !Number.isFinite(cost) || cost < 0) return notify("Enter an item and valid cost.");
-    const item = { id: Date.now(), date: form.date, item: form.item, category: form.category, cost, details: form.details, status: "Completed" };
-    setMaintenance(prev => [item, ...prev]);
-    if (cost > 0) setTransactions(prev => [{ id: Date.now() + 1, date: form.date, type: "Expense", category: form.category, description: `${form.item}${form.details ? ` — ${form.details}` : ""}`, amount: cost }, ...prev]);
+  const updateTransaction = async (e) => {
+  e.preventDefault();
+
+  if (
+    isOwner ||
+    !selectedTransaction ||
+    selectedTransaction.transactionType !== "owner_transfer" ||
+    selectedTransaction.remittanceId ||
+    selectedTransaction.maintenanceId ||
+    selectedTransaction.debtId
+  ) {
+    return notify("This transaction cannot be edited here.");
+  }
+
+  const amount = Number(form.amount);
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return notify("Enter an amount greater than zero.");
+  }
+
+  try {
+    const { error } = await supabase
+      .from("transactions")
+      .update({
+        transaction_date: form.date,
+        description: form.description || "Owner transfer",
+        amount
+      })
+      .eq("id", selectedTransaction.id)
+      .eq("vehicle_id", 1)
+      .eq("transaction_type", "owner_transfer");
+
+    if (error) throw error;
+
     setModal("");
+    setSelectedTransaction(null);
     resetForm();
-    notify("Maintenance record added.");
+    notify("Transaction updated successfully.");
+
+    window.location.reload();
+  } catch (error) {
+    notify("Could not update transaction: " + error.message);
+  }
+};
+  const deleteTransaction = async (transaction) => {
+  if (
+    isOwner ||
+    transaction.transactionType !== "owner_transfer" ||
+    transaction.remittanceId ||
+    transaction.maintenanceId ||
+    transaction.debtId
+  ) {
+    return notify("This transaction cannot be deleted here.");
+  }
+
+  const confirmed = window.confirm(
+    "Are you sure you want to delete this owner transfer? This action cannot be undone."
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const { error } = await supabase
+      .from("transactions")
+      .delete()
+      .eq("id", transaction.id)
+      .eq("vehicle_id", 1)
+      .eq("transaction_type", "owner_transfer");
+
+    if (error) throw error;
+
+    notify("Transaction deleted successfully.");
+    window.location.reload();
+  } catch (error) {
+    notify("Could not delete transaction: " + error.message);
+  }
+};
+  const addMaintenance = async (e) => {
+    e.preventDefault();
+
+    const cost = Number(form.amount);
+
+    if (!form.item.trim() || !Number.isFinite(cost) || cost < 0) {
+      return notify("Enter an item and valid cost.");
+    }
+
+    const description = form.details.trim()
+      ? form.item.trim() + " — " + form.details.trim()
+      : form.item.trim();
+
+    try {
+      const { error } = await supabase.rpc("record_keke_maintenance", {
+        p_date: form.date,
+        p_type: form.item.trim(),
+        p_description: description,
+        p_cost: cost,
+        p_category: form.category
+      });
+
+      if (error) throw error;
+
+      setModal("");
+      resetForm();
+      notify("Maintenance record saved successfully.");
+
+      window.location.reload();
+    } catch (error) {
+      notify("Could not save maintenance: " + error.message);
+    }
   };
 
   const addDebtPayment = (debt) => {
-    const remaining = Math.max(0, debt.amount - debt.paid);
-    const value = Number(window.prompt(`Enter amount received towards ${money(remaining)} outstanding:`));
-    if (!Number.isFinite(value) || value <= 0 || value > remaining) return;
-    setDebts(prev => prev.map(d => d.id === debt.id ? { ...d, paid: d.paid + value, status: d.paid + value >= d.amount ? "Settled" : "Outstanding" } : d));
-    setTransactions(prev => [{ id: Date.now(), date: todayISO(), type: "Deposit", category: "Debt repayment", description: `Repayment: ${debt.description}`, amount: value }, ...prev]);
-    notify("Debt repayment recorded.");
+    setSelectedDebt(debt);
+    setRepaymentAmount("");
+    setModal("debt-payment");
   };
+
+  const saveDebtPayment = async (e) => {
+    e.preventDefault();
+
+    if (!selectedDebt) return;
+
+    const value = Number(repaymentAmount);
+    const remaining = Math.max(0, selectedDebt.amount - selectedDebt.paid);
+
+    if (!Number.isFinite(value) || value <= 0 || value > remaining) {
+      return notify("Enter a valid amount not exceeding the outstanding balance.");
+    }
+
+    try {
+      const { error } = await supabase.rpc("record_keke_debt_payment", {
+        p_debt_id: selectedDebt.id,
+        p_amount: value
+      });
+
+      if (error) throw error;
+
+      setModal("");
+      setSelectedDebt(null);
+      setRepaymentAmount("");
+      notify("Debt repayment saved successfully.");
+      window.location.reload();
+    } catch (error) {
+      notify("Could not save repayment: " + error.message);
+    }
+  };;;
 
   const filteredTransactions = transactions.filter(t =>
     (!search || `${t.description} ${t.category} ${t.type}`.toLowerCase().includes(search.toLowerCase())) &&
@@ -254,7 +487,7 @@ function DashboardApp({ role, profile, onSignOut }) {
     <div className="app-shell">
       <aside className={`sidebar ${mobileNav ? "open" : ""}`}>
         <div className="brand">
-          <div className="brand-mark"><CarFront size={22} /></div>
+          <div className="brand-mark"><span style={{ fontSize: 23 }}>🛺</span></div>
           <div><strong>KEKE TRACK</strong><small>Management system</small></div>
           <button className="mobile-close icon-btn" onClick={() => setMobileNav(false)}><X size={19} /></button>
         </div>
@@ -268,7 +501,7 @@ function DashboardApp({ role, profile, onSignOut }) {
           })}
         </nav>
         <div className="sidebar-bottom">
-          <div className="vehicle-mini"><div className="vehicle-icon"><CarFront size={18} /></div><div><b>My Keke Napep</b><small>Single vehicle account</small></div></div>
+          <div className="vehicle-mini"><div className="vehicle-icon"><span style={{ fontSize: 19 }}>🛺</span></div><div><b>My Keke Napep</b><small>Single vehicle account</small></div></div>
           <button className="nav-item logout" onClick={onSignOut}>
             <LogOut size={18} /><span>Sign out</span>
           </button>
@@ -293,20 +526,20 @@ function DashboardApp({ role, profile, onSignOut }) {
           ) : loadError ? (
             <div className="data-status error" role="alert">Database error: {loadError}</div>
           ) : (
-            <div className="data-status success" role="status">Records loaded from Supabase.</div>
+            null
           )}
           <div className="page-heading">
-            <div><p className="eyebrow">{isOwner ? "OWNER PORTAL" : "ADMINISTRATOR WORKSPACE"}</p><h1>{page === "dashboard" ? "Good day" : title}</h1><p className="subheading">{page === "dashboard" ? "Here is the latest picture of your Keke's finances." : pageDescription(page)}</p></div>
+            <div><p className="eyebrow">{isOwner ? "OWNER PORTAL" : "ADMINISTRATOR WORKSPACE"}</p><h1>{page === "dashboard" ? `Good day, ${profile?.full_name || (isOwner ? "Owner" : "Administrator")}` : title}</h1><p className="subheading">{page === "dashboard" ? "Here is the latest picture of your Keke's finances." : pageDescription(page)}</p></div>
             {!isOwner && <button className="primary-btn" onClick={() => { resetForm(); setModal(page === "maintenance" ? "maintenance" : page === "transactions" ? "transaction" : "remittance"); }}><Plus size={17} />{page === "maintenance" ? "Add maintenance" : page === "transactions" ? "Add transaction" : "Record payment"}</button>}
           </div>
 
           {page === "dashboard" && <Dashboard totals={totals} remittances={remittances} transactions={transactions} maintenance={maintenance} debts={debts} isOwner={isOwner} onNavigate={openPage} />}
           {page === "remittances" && <Remittances rows={remittances} isOwner={isOwner} onAdd={() => { resetForm(); setModal("remittance"); }} />}
-          {page === "transactions" && <Transactions rows={filteredTransactions} search={search} setSearch={setSearch} dateFilter={dateFilter} setDateFilter={setDateFilter} isOwner={isOwner} />}
+          {page === "transactions" && <Transactions rows={filteredTransactions} search={search} setSearch={setSearch} dateFilter={dateFilter} setDateFilter={setDateFilter} isOwner={isOwner} onEdit={editTransaction} onDelete={deleteTransaction} />}
           {page === "maintenance" && <Maintenance rows={maintenance} isOwner={isOwner} onAdd={() => { resetForm(); setModal("maintenance"); }} />}
           {page === "debts" && <Debts rows={debts} isOwner={isOwner} onPayment={addDebtPayment} />}
           {page === "reports" && <Reports remittances={remittances} transactions={transactions} debts={debts} totals={totals} />}
-          {page === "settings" && <SettingsPage isOwner={isOwner} />}
+          {page === "settings" && <SettingsPage isOwner={isOwner} onReset={resetTestData} />}
           <footer className="footer">Keke Track <span>•</span> Financial records made clear</footer>
         </div>
       </main>
@@ -321,16 +554,82 @@ function DashboardApp({ role, profile, onSignOut }) {
         </form>
       </Modal>}
 
-      {modal === "transaction" && !isOwner && <Modal title="Add cash transaction" onClose={() => setModal("")}>
-        <form onSubmit={addTransaction} className="form-grid">
-          <Field label="Date"><input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })} required /></Field>
-          <Field label="Transaction category"><select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}><option>Deposit</option><option>Withdrawal</option><option>Owner transfer</option><option>Other expense</option></select></Field>
-          <Field label="Amount (₦)"><input type="number" min="1" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} required /></Field>
-          <Field label="Description"><input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="What was this transaction for?" /></Field>
-          <p className="form-hint">Deposits increase cash held. Withdrawals, expenses and transfers reduce it.</p>
-          <div className="form-actions"><button type="button" className="secondary-btn" onClick={() => setModal("")}>Cancel</button><button className="primary-btn" type="submit"><Check size={16} />Save transaction</button></div>
-        </form>
-      </Modal>}
+      {modal === "transaction" && !isOwner && <Modal
+  title={selectedTransaction ? "Edit owner transfer" : "Add cash transaction"}
+  onClose={() => {
+    setModal("");
+    setSelectedTransaction(null);
+  }}
+>
+  <form
+    onSubmit={selectedTransaction ? updateTransaction : addTransaction}
+    className="form-grid"
+  >
+    <Field label="Date">
+      <input
+        type="date"
+        value={form.date}
+        onChange={e => setForm({ ...form, date: e.target.value })}
+        required
+      />
+    </Field>
+
+    <Field label="Transaction category">
+      <select
+        value={form.category}
+        disabled={!!selectedTransaction}
+        onChange={e => setForm({ ...form, category: e.target.value })}
+      >
+        <option>Deposit</option>
+        <option>Withdrawal</option>
+        <option>Owner transfer</option>
+        <option>Other expense</option>
+      </select>
+    </Field>
+
+    <Field label="Amount (₦)">
+      <input
+        type="number"
+        min="1"
+        value={form.amount}
+        onChange={e => setForm({ ...form, amount: e.target.value })}
+        required
+      />
+    </Field>
+
+    <Field label="Description">
+      <input
+        value={form.description}
+        onChange={e => setForm({ ...form, description: e.target.value })}
+        placeholder="What was this transaction for?"
+      />
+    </Field>
+
+    <p className="form-hint">
+      {selectedTransaction
+        ? "You can change the date, amount and description."
+        : "Deposits increase cash held. Withdrawals, expenses and transfers reduce it."}
+    </p>
+
+    <div className="form-actions">
+      <button
+        type="button"
+        className="secondary-btn"
+        onClick={() => {
+          setModal("");
+          setSelectedTransaction(null);
+          resetForm();
+        }}
+      >
+        Cancel
+      </button>
+      <button className="primary-btn" type="submit">
+        <Check size={16} />
+        {selectedTransaction ? "Update transaction" : "Save transaction"}
+      </button>
+    </div>
+  </form>
+</Modal>}
 
       {modal === "maintenance" && !isOwner && <Modal title="Add repair or replacement" onClose={() => setModal("")}>
         <form onSubmit={addMaintenance} className="form-grid">
@@ -341,6 +640,78 @@ function DashboardApp({ role, profile, onSignOut }) {
           <Field label="Details"><textarea rows="3" value={form.details} onChange={e => setForm({ ...form, details: e.target.value })} placeholder="Mechanic, parts, reason, receipt reference..." /></Field>
           <div className="form-actions"><button type="button" className="secondary-btn" onClick={() => setModal("")}>Cancel</button><button className="primary-btn" type="submit"><Check size={16} />Save record</button></div>
         </form>
+      </Modal>}
+
+      {modal === "debt-payment" && selectedDebt && !isOwner && <Modal title="Record debt repayment" onClose={() => { setModal(""); setSelectedDebt(null); setRepaymentAmount(""); }}>
+        <form onSubmit={saveDebtPayment} className="form-grid">
+          <Field label="Outstanding balance">
+            <input type="text" value={money(Math.max(0, selectedDebt.amount - selectedDebt.paid))} readOnly />
+          </Field>
+          <Field label="Amount received (₦)">
+            <input
+              type="number"
+              min="1"
+              max={Math.max(0, selectedDebt.amount - selectedDebt.paid)}
+              step="1"
+              value={repaymentAmount}
+              onChange={e => setRepaymentAmount(e.target.value)}
+              required
+              placeholder="Enter repayment amount"
+            />
+          </Field>
+          <p className="form-hint">Enter the amount received from the driver. The outstanding balance will update automatically.</p>
+          <div className="form-actions">
+            <button type="button" className="secondary-btn" onClick={() => { setModal(""); setSelectedDebt(null); setRepaymentAmount(""); }}>Cancel</button>
+            <button className="primary-btn" type="submit"><Check size={16} />Record repayment</button>
+          </div>
+        </form>
+      </Modal>}
+
+      {resetConfirm && !isOwner && <Modal
+        title="Confirm financial data reset"
+        onClose={() => {
+          setResetConfirm(false);
+          setResetPhrase("");
+        }}
+      >
+        <div className="form-grid">
+          <div className="reset-warning">
+            <strong>Warning: Permanent action</strong>
+            <p>This will delete all recorded remittances, cash transactions, maintenance records and debts.</p>
+            <p>Your administrator account, owner account and Keke details will remain unchanged.</p>
+          </div>
+
+          <Field label='Type RESET TEST DATA to confirm'>
+            <input
+              type="text"
+              value={resetPhrase}
+              onChange={e => setResetPhrase(e.target.value)}
+              placeholder="Enter confirmation phrase"
+              autoComplete="off"
+            />
+          </Field>
+
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => {
+                setResetConfirm(false);
+                setResetPhrase("");
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="danger-btn"
+              disabled={resetPhrase !== "RESET TEST DATA"}
+              onClick={confirmResetTestData}
+            >
+              Confirm permanent reset
+            </button>
+          </div>
+        </div>
       </Modal>}
 
       {toast && <div className="toast"><Check size={16} />{toast}</div>}
@@ -424,11 +795,74 @@ function Dashboard({ totals, remittances, transactions, maintenance, debts, isOw
   </>;
 }
 
-function TransactionTable({ rows }) {
+function TransactionTable({ rows, isOwner, onEdit, onDelete }) {
   if (!rows.length) return <div className="empty-state">No transactions found.</div>;
-  return <div className="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th className="align-right">Amount</th></tr></thead><tbody>
-    {rows.map(t => <tr key={t.id}><td>{prettyDate(t.date)}</td><td className="strong-cell">{t.description}</td><td>{t.category}</td><td><span className={`type-pill ${t.type.toLowerCase()}`}>{t.type}</span></td><td className={`align-right amount ${t.type === "Deposit" ? "positive" : "negative"}`}>{t.type === "Deposit" ? "+" : "−"}{money(t.amount)}</td></tr>)}
-  </tbody></table></div>;
+
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Description</th>
+            <th>Category</th>
+            <th>Type</th>
+            <th className="align-right">Amount</th>
+            {!isOwner && <th>Actions</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(t => {
+            const editable =
+              t.transactionType === "owner_transfer" &&
+              !t.remittanceId &&
+              !t.maintenanceId &&
+              !t.debtId;
+
+            return (
+              <tr key={t.id}>
+                <td>{prettyDate(t.date)}</td>
+                <td className="strong-cell">{t.description}</td>
+                <td>{t.category}</td>
+                <td>
+                  <span className={`type-pill ${t.type.toLowerCase()}`}>
+                    {t.type}
+                  </span>
+                </td>
+                <td className={`align-right amount ${t.type === "Deposit" ? "positive" : "negative"}`}>
+                  {t.type === "Deposit" ? "+" : "−"}{money(t.amount)}
+                </td>
+                {!isOwner && (
+  <td>
+    {editable ? (
+      <div style={{ display: "flex", gap: "10px" }}>
+        <button
+          type="button"
+          className="text-btn"
+          onClick={() => onEdit(t)}
+        >
+          Edit
+        </button>
+
+        <button
+          type="button"
+          className="text-btn"
+          style={{ color: "#dc2626" }}
+          onClick={() => onDelete(t)}
+        >
+          Delete
+        </button>
+      </div>
+    ) : "—"}
+  </td>
+)}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function Remittances({ rows, isOwner, onAdd }) {
@@ -448,11 +882,11 @@ function Remittances({ rows, isOwner, onAdd }) {
   </>;
 }
 
-function Transactions({ rows, search, setSearch, dateFilter, setDateFilter, isOwner }) {
+function Transactions({ rows, search, setSearch, dateFilter, setDateFilter, isOwner, onEdit, onDelete }) {
   return <section className="panel table-panel"><div className="toolbar">
     <div className="search-box"><Search size={17}/><input placeholder="Search description or category..." value={search} onChange={e => setSearch(e.target.value)}/></div>
     <input className="date-filter" type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} aria-label="Filter by date"/>
-  </div><TransactionTable rows={rows}/><p className="table-footnote">{rows.length} transaction(s) shown. {isOwner ? "Read-only owner view." : "Live database records."}</p></section>;
+  </div><TransactionTable rows={rows}isOwner={isOwner} onEdit={onEdit} onDelete={onDelete}/><p className="table-footnote">{rows.length} transaction(s) shown. {isOwner ? "Read-only owner view." : "Live database records."}</p></section>;
 }
 
 function Maintenance({ rows, isOwner, onAdd }) {
@@ -482,10 +916,34 @@ function Reports({ remittances, transactions, debts, totals }) {
   const todayExpenses = todayTx.filter(t => t.type === "Expense").reduce((s, t) => s + t.amount, 0);
   const todayTransfers = todayTx.filter(t => t.type === "Transfer").reduce((s, t) => s + t.amount, 0);
   const reportText = `KEKE TRACK — DAILY REPORT\nDate: ${prettyDate(today)}\nExpected: ${money(todayRemits.reduce((s,r)=>s+r.expected,0) || 8000)}\nReceived: ${money(todayReceived)}\nExpenses: ${money(todayExpenses)}\nOwner transfers: ${money(todayTransfers)}\nCash currently held: ${money(totals.cash)}\nOutstanding debts: ${money(totals.outstanding)}`;
-  return <div className="report-layout"><section className="panel report-card"><div className="report-brand"><div className="brand-mark"><CarFront size={22}/></div><div><b>KEKE TRACK</b><small>DAILY FINANCIAL STATEMENT</small></div></div><p className="report-date">{prettyDate(today)}</p><div className="report-line"><span>Expected remittance today</span><b>{money(todayRemits.reduce((s,r)=>s+r.expected,0) || 8000)}</b></div><div className="report-line"><span>Money received today</span><b className="positive">{money(todayReceived)}</b></div><div className="report-line"><span>Expenses today</span><b>{money(todayExpenses)}</b></div><div className="report-line"><span>Transferred to owner today</span><b>{money(todayTransfers)}</b></div><div className="report-line highlight"><span>Cash currently held</span><b>{money(totals.cash)}</b></div><div className="report-line"><span>Outstanding debts</span><b className="orange-text">{money(totals.outstanding)}</b></div><p className="report-disclaimer">This statement reflects entries currently recorded in Keke Track.</p><button className="primary-btn full-btn" onClick={() => { if (navigator.share) navigator.share({ title: "Keke Track Daily Report", text: reportText }); else if (navigator.clipboard) navigator.clipboard.writeText(reportText).then(() => alert("Report copied. You can paste it into WhatsApp.")); else alert(reportText); }}><ArrowLeftRight size={16}/>Share daily report</button></section>
+  return <div className="report-layout"><section className="panel report-card"><div className="report-brand"><div className="brand-mark"><span style={{ fontSize: 23 }}>🛺</span></div><div><b>KEKE TRACK</b><small>DAILY FINANCIAL STATEMENT</small></div></div><p className="report-date">{prettyDate(today)}</p><div className="report-line"><span>Expected remittance today</span><b>{money(todayRemits.reduce((s,r)=>s+r.expected,0) || 8000)}</b></div><div className="report-line"><span>Money received today</span><b className="positive">{money(todayReceived)}</b></div><div className="report-line"><span>Expenses today</span><b>{money(todayExpenses)}</b></div><div className="report-line"><span>Transferred to owner today</span><b>{money(todayTransfers)}</b></div><div className="report-line highlight"><span>Cash currently held</span><b>{money(totals.cash)}</b></div><div className="report-line"><span>Outstanding debts</span><b className="orange-text">{money(totals.outstanding)}</b></div><p className="report-disclaimer">This statement reflects entries currently recorded in Keke Track.</p><button className="primary-btn full-btn" onClick={() => { if (navigator.share) navigator.share({ title: "Keke Track Daily Report", text: reportText }); else if (navigator.clipboard) navigator.clipboard.writeText(reportText).then(() => alert("Report copied. You can paste it into WhatsApp.")); else alert(reportText); }}><ArrowLeftRight size={16}/>Share daily report</button></section>
     <section className="panel report-help"><FileText size={24}/><h3>Daily reporting</h3><p>Use this statement to update the owner. The report is generated from the records currently entered in the app.</p><div className="notice"><ShieldCheck size={17}/><span>Before sending, check that today's cash received, expenses and transfers have all been entered correctly.</span></div></section></div>;
 }
 
-function SettingsPage({ isOwner }) {
-  return <div className="settings-grid"><section className="panel settings-card"><div className="settings-icon"><CarFront size={22}/></div><h2>Vehicle information</h2><p className="muted-note">Basic details for the vehicle being tracked.</p><div className="setting-line"><span>Vehicle</span><b>Keke Napep</b></div><div className="setting-line"><span>Daily remittance target</span><b>{money(8000)}</b></div><div className="setting-line"><span>Driver access</span><b>No account</b></div><div className="setting-line"><span>Record manager</span><b>Administrator</b></div></section><section className="panel settings-card"><div className="settings-icon"><UserRound size={22}/></div><h2>Account access</h2><p className="muted-note">The owner can review records. The administrator enters and manages them.</p><div className="setting-line"><span>Current access</span><b>{isOwner ? "Owner — read only" : "Administrator"}</b></div><div className="setting-line"><span>Driver portal</span><b>Not enabled</b></div><div className="notice"><ShieldCheck size={17}/><span>Real account permissions and sign-in will be configured during backend integration.</span></div></section></div>;
+function SettingsPage({ isOwner, onReset }) {
+  return <div className="settings-grid">
+    <section className="panel settings-card">
+      <div className="settings-icon"><span style={{ fontSize: 23 }}>🛺</span></div>
+      <h2>Vehicle information</h2>
+      <p className="muted-note">Basic details for the vehicle being tracked.</p>
+      <div className="setting-line"><span>Vehicle</span><b>Keke Napep</b></div>
+      <div className="setting-line"><span>Daily remittance target</span><b>{money(8000)}</b></div>
+      <div className="setting-line"><span>Driver access</span><b>No account</b></div>
+      <div className="setting-line"><span>Record manager</span><b>Administrator</b></div>
+    </section>
+    <section className="panel settings-card">
+      <div className="settings-icon"><UserRound size={22}/></div>
+      <h2>Account access</h2>
+      <p className="muted-note">The owner can review records. The administrator enters and manages them.</p>
+      <div className="setting-line"><span>Current access</span><b>{isOwner ? "Owner — read only" : "Administrator"}</b></div>
+      <div className="setting-line"><span>Driver portal</span><b>Not enabled</b></div>
+    </section>
+    {!isOwner && <section className="panel settings-card danger-zone">
+      <div className="danger-heading"><ShieldCheck size={22}/><span>Administrator tools</span></div>
+      <h2>Reset test data</h2>
+      <p className="muted-note">Permanently clear financial records before launching Keke Track. Your administrator account, owner account, vehicle details and daily target will remain unchanged.</p>
+      <button className="danger-btn" onClick={onReset}>Reset all financial test data</button>
+      <p className="danger-note">This action cannot be undone. Two confirmation steps are required.</p>
+    </section>}
+  </div>;
 }
