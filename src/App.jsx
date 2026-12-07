@@ -538,7 +538,7 @@ function DashboardApp({ role, profile, onSignOut }) {
           {page === "transactions" && <Transactions rows={filteredTransactions} search={search} setSearch={setSearch} dateFilter={dateFilter} setDateFilter={setDateFilter} isOwner={isOwner} onEdit={editTransaction} onDelete={deleteTransaction} />}
           {page === "maintenance" && <Maintenance rows={maintenance} isOwner={isOwner} onAdd={() => { resetForm(); setModal("maintenance"); }} />}
           {page === "debts" && <Debts rows={debts} isOwner={isOwner} onPayment={addDebtPayment} />}
-          {page === "reports" && <Reports remittances={remittances} transactions={transactions} debts={debts} totals={totals} />}
+          {page === "reports" && <Reports remittances={remittances} transactions={transactions} debts={debts} totals={totals} notify={notify} />}
           {page === "settings" && <SettingsPage isOwner={isOwner} onReset={resetTestData} />}
           <footer className="footer">Keke Track <span>•</span> Financial records made clear</footer>
         </div>
@@ -908,16 +908,227 @@ function Debts({ rows, isOwner, onPayment }) {
   </section>;
 }
 
-function Reports({ remittances, transactions, debts, totals }) {
+function Reports({ remittances, transactions, debts, totals, notify }) {
   const today = todayISO();
   const todayRemits = remittances.filter(r => r.date === today);
   const todayTx = transactions.filter(t => t.date === today);
+  const expected = todayRemits.reduce((s, r) => s + r.expected, 0) || 8000;
   const todayReceived = todayTx.filter(t => t.type === "Deposit").reduce((s, t) => s + t.amount, 0);
   const todayExpenses = todayTx.filter(t => t.type === "Expense").reduce((s, t) => s + t.amount, 0);
   const todayTransfers = todayTx.filter(t => t.type === "Transfer").reduce((s, t) => s + t.amount, 0);
-  const reportText = `KEKE TRACK — DAILY REPORT\nDate: ${prettyDate(today)}\nExpected: ${money(todayRemits.reduce((s,r)=>s+r.expected,0) || 8000)}\nReceived: ${money(todayReceived)}\nExpenses: ${money(todayExpenses)}\nOwner transfers: ${money(todayTransfers)}\nCash currently held: ${money(totals.cash)}\nOutstanding debts: ${money(totals.outstanding)}`;
-  return <div className="report-layout"><section className="panel report-card"><div className="report-brand"><div className="brand-mark"><span style={{ fontSize: 23 }}>🛺</span></div><div><b>KEKE TRACK</b><small>DAILY FINANCIAL STATEMENT</small></div></div><p className="report-date">{prettyDate(today)}</p><div className="report-line"><span>Expected remittance today</span><b>{money(todayRemits.reduce((s,r)=>s+r.expected,0) || 8000)}</b></div><div className="report-line"><span>Money received today</span><b className="positive">{money(todayReceived)}</b></div><div className="report-line"><span>Expenses today</span><b>{money(todayExpenses)}</b></div><div className="report-line"><span>Transferred to owner today</span><b>{money(todayTransfers)}</b></div><div className="report-line highlight"><span>Cash currently held</span><b>{money(totals.cash)}</b></div><div className="report-line"><span>Outstanding debts</span><b className="orange-text">{money(totals.outstanding)}</b></div><p className="report-disclaimer">This statement reflects entries currently recorded in Keke Track.</p><button className="primary-btn full-btn" onClick={() => { if (navigator.share) navigator.share({ title: "Keke Track Daily Report", text: reportText }); else if (navigator.clipboard) navigator.clipboard.writeText(reportText).then(() => alert("Report copied. You can paste it into WhatsApp.")); else alert(reportText); }}><ArrowLeftRight size={16}/>Share daily report</button></section>
-    <section className="panel report-help"><FileText size={24}/><h3>Daily reporting</h3><p>Use this statement to update the owner. The report is generated from the records currently entered in the app.</p><div className="notice"><ShieldCheck size={17}/><span>Before sending, check that today's cash received, expenses and transfers have all been entered correctly.</span></div></section></div>;
+
+  const reportText = "KEKE TRACK — DAILY REPORT\nDate: " + prettyDate(today) +
+    "\nExpected: " + money(expected) +
+    "\nReceived: " + money(todayReceived) +
+    "\nExpenses: " + money(todayExpenses) +
+    "\nOwner transfers: " + money(todayTransfers) +
+    "\nCash currently held: " + money(totals.cash) +
+    "\nOutstanding debts: " + money(totals.outstanding);
+
+  const createReportImage = () => new Promise((resolve, reject) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1120;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      reject(new Error("Could not create the report image."));
+      return;
+    }
+
+    ctx.fillStyle = "#eef5f5";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(55, 55, 970, 1010);
+
+    ctx.fillStyle = "#087f83";
+    ctx.fillRect(55, 55, 970, 14);
+
+    ctx.fillStyle = "#087f83";
+    ctx.fillRect(105, 115, 76, 76);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 29px Arial";
+    ctx.textAlign = "center";
+    ctx.fillText("KT", 143, 163);
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#173b42";
+    ctx.font = "bold 39px Arial";
+    ctx.fillText("KEKE TRACK", 205, 145);
+
+    ctx.fillStyle = "#71858a";
+    ctx.font = "bold 17px Arial";
+    ctx.fillText("DAILY FINANCIAL STATEMENT", 207, 177);
+
+    ctx.fillStyle = "#087f83";
+    ctx.font = "bold 23px Arial";
+    ctx.fillText(prettyDate(today), 105, 260);
+
+    const rows = [
+      ["Expected remittance today", money(expected)],
+      ["Money received today", money(todayReceived)],
+      ["Expenses today", money(todayExpenses)],
+      ["Transferred to owner today", money(todayTransfers)],
+      ["Cash currently held", money(totals.cash)],
+      ["Outstanding debts", money(totals.outstanding)]
+    ];
+
+    let y = 335;
+
+    rows.forEach((item, index) => {
+      if (index === 4) {
+        ctx.fillStyle = "#eaf7f6";
+        ctx.fillRect(85, y - 43, 910, 100);
+      }
+
+      ctx.fillStyle = "#60757a";
+      ctx.font = "23px Arial";
+      ctx.textAlign = "left";
+      ctx.fillText(item[0], 110, y);
+
+      ctx.fillStyle = index === 1 ? "#168653" :
+        index === 5 ? "#c07825" : "#173b42";
+      ctx.font = "bold 27px Arial";
+      ctx.textAlign = "right";
+      ctx.fillText(item[1], 965, y);
+
+      ctx.strokeStyle = "#e7eeee";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(105, y + 35);
+      ctx.lineTo(975, y + 35);
+      ctx.stroke();
+
+      y += 112;
+    });
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#71858a";
+    ctx.font = "18px Arial";
+    ctx.fillText("This statement reflects entries currently recorded in Keke Track.", 105, 1010);
+
+    ctx.fillStyle = "#087f83";
+    ctx.font = "bold 17px Arial";
+    ctx.fillText("KEKE TRACK  •  FINANCIAL RECORDS MADE CLEAR", 105, 1045);
+
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error("Could not export the report image."));
+    }, "image/png");
+  });
+
+  const downloadImage = blob => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "keke-track-daily-report-" + today + ".png";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 3000);
+  };
+
+  const shareReportImage = async () => {
+    try {
+      const blob = await createReportImage();
+      const file = new File([blob], "keke-track-daily-report.png", {
+        type: "image/png"
+      });
+
+      if (navigator.share && navigator.canShare &&
+          navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: "Keke Track Daily Report",
+          text: "Keke Track daily financial statement",
+          files: [file]
+        });
+        notify("Report image shared successfully.");
+      } else {
+        downloadImage(blob);
+        notify("Report image downloaded. You can attach it in WhatsApp.");
+      }
+    } catch (error) {
+      if (error.name === "AbortError") return;
+
+      notify("Direct sharing was unavailable. Trying image download.");
+      try {
+        const blob = await createReportImage();
+        downloadImage(blob);
+        notify("Report image downloaded.");
+      } catch (downloadError) {
+        notify("Could not create report image: " + downloadError.message);
+      }
+    }
+  };
+
+  const downloadReportImage = async () => {
+    try {
+      const blob = await createReportImage();
+      downloadImage(blob);
+      notify("Report image downloaded successfully.");
+    } catch (error) {
+      notify("Could not download report image: " + error.message);
+    }
+  };
+
+  const shareTextReport = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: "Keke Track Daily Report",
+          text: reportText
+        });
+      } else if (navigator.clipboard) {
+        await navigator.clipboard.writeText(reportText);
+        notify("Report text copied to clipboard.");
+      } else {
+        notify("Text sharing is unavailable on this browser.");
+      }
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        notify("Could not share the text report.");
+      }
+    }
+  };
+
+  return <div className="report-layout">
+    <section className="panel report-card">
+      <div className="report-brand">
+        <div className="brand-mark"><span style={{ fontSize: 23 }}>🛺</span></div>
+        <div><b>KEKE TRACK</b><small>DAILY FINANCIAL STATEMENT</small></div>
+      </div>
+      <p className="report-date">{prettyDate(today)}</p>
+      <div className="report-line"><span>Expected remittance today</span><b>{money(expected)}</b></div>
+      <div className="report-line"><span>Money received today</span><b className="positive">{money(todayReceived)}</b></div>
+      <div className="report-line"><span>Expenses today</span><b>{money(todayExpenses)}</b></div>
+      <div className="report-line"><span>Transferred to owner today</span><b>{money(todayTransfers)}</b></div>
+      <div className="report-line highlight"><span>Cash currently held</span><b>{money(totals.cash)}</b></div>
+      <div className="report-line"><span>Outstanding debts</span><b className="orange-text">{money(totals.outstanding)}</b></div>
+      <p className="report-disclaimer">This statement reflects entries currently recorded in Keke Track.</p>
+
+      <button className="primary-btn full-btn" onClick={shareReportImage}>
+        <ArrowLeftRight size={16}/>Share report image
+      </button>
+      <button className="secondary-btn full-btn" onClick={downloadReportImage}>
+        <Download size={16}/>Download report image
+      </button>
+      <button className="secondary-btn full-btn" onClick={shareTextReport}>
+        <FileText size={16}/>Share as text
+      </button>
+    </section>
+
+    <section className="panel report-help">
+      <FileText size={24}/>
+      <h3>Daily reporting</h3>
+      <p>Share the financial statement with the owner as an image or text. The report is generated from the records currently entered in the app.</p>
+      <div className="notice">
+        <ShieldCheck size={17}/>
+        <span>Before sending, check that today's cash received, expenses and transfers have all been entered correctly.</span>
+      </div>
+    </section>
+  </div>;
 }
 
 function SettingsPage({ isOwner, onReset }) {
