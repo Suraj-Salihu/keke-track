@@ -11,9 +11,9 @@
   "theme_color": "#071827",
   "icons": [
     {
-      "src": "/keke-track-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/keke-track-icon.png",
+      "sizes": "1254x1254",
+      "type": "image/png",
       "purpose": "any"
     }
   ]
