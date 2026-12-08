@@ -34,6 +34,13 @@ const initialDebts = [
   { id: 1, date: "2026-12-02", description: "Unpaid part of daily remittance", amount: 2000, paid: 0, source: "Driver", status: "Outstanding" },
 ];
 
+const transactionTypeByCategory = Object.freeze({
+  Deposit: "deposit",
+  Withdrawal: "expense",
+  "Owner transfer": "owner_transfer",
+  "Other expense": "expense"
+});
+
 const money = (n) => new Intl.NumberFormat("en-NG", {
   style: "currency", currency: "NGN", maximumFractionDigits: 0
 }).format(Number(n || 0));
@@ -118,7 +125,7 @@ function DashboardApp({ role, profile, onSignOut }) {
   const [loadingData, setLoadingData] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [toast, setToast] = useState("");
-  const [form, setForm] = useState({ date: todayISO(), expected: "8000", received: "", note: "", description: "", amount: "", category: "Repair", item: "", details: "" });
+  const [form, setForm] = useState({ date: todayISO(), expected: "8000", received: "", note: "", description: "", amount: "", category: "Repair", transactionCategory: "Deposit", item: "", details: "" });
 
   useEffect(() => {
     let cancelled = false;
@@ -270,7 +277,7 @@ function DashboardApp({ role, profile, onSignOut }) {
     }
   };
 
-  const resetForm = () => setForm({ date: todayISO(), expected: "8000", received: "", note: "", description: "", amount: "", category: "Repair", item: "", details: "" });
+  const resetForm = () => setForm({ date: todayISO(), expected: "8000", received: "", note: "", description: "", amount: "", category: "Repair", transactionCategory: "Deposit", item: "", details: "" });
 
   const addRemittance = async (e) => {
     e.preventDefault();
@@ -315,7 +322,8 @@ function DashboardApp({ role, profile, onSignOut }) {
     note: "",
     description: transaction.description,
     amount: String(transaction.amount),
-    category: "Owner transfer",
+    category: "Repair",
+    transactionCategory: "Owner transfer",
     item: "",
     details: ""
   });
@@ -331,10 +339,11 @@ function DashboardApp({ role, profile, onSignOut }) {
       return notify("Enter an amount greater than zero.");
     }
 
-    const type =
-      form.category === "Owner transfer" ? "owner_transfer" :
-      form.category === "Deposit" ? "deposit" :
-      "expense";
+    const category = form.transactionCategory;
+    if (!Object.hasOwn(transactionTypeByCategory, category)) {
+      return notify("Select a valid transaction category.");
+    }
+    const type = transactionTypeByCategory[category];
 
     try {
       const { error } = await supabase
@@ -343,8 +352,8 @@ function DashboardApp({ role, profile, onSignOut }) {
           vehicle_id: 1,
           transaction_date: form.date,
           transaction_type: type,
-          category: form.category,
-          description: form.description || form.category,
+          category,
+          description: form.description || category,
           amount
         });
 
@@ -613,9 +622,9 @@ function DashboardApp({ role, profile, onSignOut }) {
 
     <Field label="Transaction category">
       <select
-        value={form.category}
+        value={form.transactionCategory}
         disabled={!!selectedTransaction}
-        onChange={e => setForm({ ...form, category: e.target.value })}
+        onChange={e => setForm({ ...form, transactionCategory: e.target.value })}
       >
         <option>Deposit</option>
         <option>Withdrawal</option>
@@ -797,7 +806,7 @@ function Dashboard({ totals, remittances, transactions, maintenance, debts, isOw
     </div>
     <div className="dashboard-grid">
       <section className="panel">
-        <div className="panel-title"><div><h2>Today's remittance</h2><p>Daily driver payment overview</p></div><button className="text-btn" onClick={() => onNavigate("remittances")}>View all <ChevronRight size={15}/></button></div>
+        <div className="panel-title"><div><h2>Today's remittance</h2><p>Daily driver payment overview</p></div><button className="text-btn" onClick={() => onNavigate("remittances")}>View all <ChevronRight size={15} /></button></div>
         <div className="today-payment">
           <div><span>Expected</span><strong>{money(todayRow?.expected ?? 8000)}</strong></div>
           <div><span>Received</span><strong className="green-text">{money(todayRow?.received ?? 0)}</strong></div>
@@ -807,28 +816,28 @@ function Dashboard({ totals, remittances, transactions, maintenance, debts, isOw
         <p className="muted-note">{todayRow ? `Recorded on ${prettyDate(todayRow.date)}` : "No payment has been recorded for today yet."}</p>
       </section>
       <section className="panel">
-        <div className="panel-title"><div><h2>Financial summary</h2><p>All recorded transactions</p></div><Activity size={19} className="muted-icon"/></div>
-        <div className="summary-row"><span><i className="dot green-dot"/>Total received</span><b>{money(totals.received)}</b></div>
-        <div className="summary-row"><span><i className="dot red-dot"/>Expenses</span><b>{money(totals.spent)}</b></div>
-        <div className="summary-row"><span><i className="dot blue-dot"/>Owner transfers</span><b>{money(totals.transferred)}</b></div>
+        <div className="panel-title"><div><h2>Financial summary</h2><p>All recorded transactions</p></div><Activity size={19} className="muted-icon" /></div>
+        <div className="summary-row"><span><i className="dot green-dot" />Total received</span><b>{money(totals.received)}</b></div>
+        <div className="summary-row"><span><i className="dot red-dot" />Expenses</span><b>{money(totals.spent)}</b></div>
+        <div className="summary-row"><span><i className="dot blue-dot" />Owner transfers</span><b>{money(totals.transferred)}</b></div>
         <div className="summary-row total"><span>Cash held</span><b>{money(totals.cash)}</b></div>
       </section>
     </div>
     <section className="panel table-panel">
-      <div className="panel-title"><div><h2>Recent activity</h2><p>Latest financial entries</p></div><button className="text-btn" onClick={() => onNavigate("transactions")}>Full ledger <ChevronRight size={15}/></button></div>
+      <div className="panel-title"><div><h2>Recent activity</h2><p>Latest financial entries</p></div><button className="text-btn" onClick={() => onNavigate("transactions")}>Full ledger <ChevronRight size={15} /></button></div>
       <TransactionTable rows={latest} />
     </section>
     <div className="bottom-grid">
-      <section className="panel mini-panel"><div className="panel-title"><div><h2>Maintenance</h2><p>Latest vehicle work</p></div><Wrench size={18} className="muted-icon"/></div>
+      <section className="panel mini-panel"><div className="panel-title"><div><h2>Maintenance</h2><p>Latest vehicle work</p></div><Wrench size={18} className="muted-icon" /></div>
         {maintenance.slice(0, 2).map(m => <div className="mini-row" key={m.id}><div><b>{m.item}</b><small>{prettyDate(m.date)} · {m.category}</small></div><strong>{money(m.cost)}</strong></div>)}
         {!maintenance.length && <p className="empty-text">No maintenance records yet.</p>}
       </section>
-      <section className="panel mini-panel"><div className="panel-title"><div><h2>Outstanding items</h2><p>Amounts yet to be settled</p></div><ClipboardList size={18} className="muted-icon"/></div>
+      <section className="panel mini-panel"><div className="panel-title"><div><h2>Outstanding items</h2><p>Amounts yet to be settled</p></div><ClipboardList size={18} className="muted-icon" /></div>
         {debts.filter(d => d.amount > d.paid).slice(0, 2).map(d => <div className="mini-row" key={d.id}><div><b>{d.description}</b><small>{prettyDate(d.date)}</small></div><strong className="orange-text">{money(d.amount - d.paid)}</strong></div>)}
         {!debts.some(d => d.amount > d.paid) && <p className="empty-text">No outstanding debts.</p>}
       </section>
     </div>
-    {isOwner && <div className="notice"><ShieldCheck size={18}/><span>You are viewing the owner portal. Financial records are read-only in this preview.</span></div>}
+    {isOwner && <div className="notice"><ShieldCheck size={18} /><span>You are viewing the owner portal. Financial records are read-only in this preview.</span></div>}
   </>;
 }
 
@@ -907,13 +916,13 @@ function Remittances({ rows, isOwner, onAdd }) {
   const received = rows.reduce((s, r) => s + r.received, 0);
   return <>
     <div className="stat-grid compact-stats">
-      <StatCard label="Total expected" value={money(expected)} icon={TrendingUp} tone="blue" hint="Across displayed records"/>
-      <StatCard label="Total received" value={money(received)} icon={ArrowDownLeft} tone="green" hint="Confirmed payments"/>
-      <StatCard label="Outstanding" value={money(Math.max(0, expected - received))} icon={TrendingDown} tone="orange" hint="Expected less received"/>
+      <StatCard label="Total expected" value={money(expected)} icon={TrendingUp} tone="blue" hint="Across displayed records" />
+      <StatCard label="Total received" value={money(received)} icon={ArrowDownLeft} tone="green" hint="Confirmed payments" />
+      <StatCard label="Outstanding" value={money(Math.max(0, expected - received))} icon={TrendingDown} tone="orange" hint="Expected less received" />
     </div>
-    <section className="panel table-panel"><div className="panel-title"><div><h2>Daily payment history</h2><p>Expected versus actual remittance</p></div>{!isOwner && <button className="primary-btn small" onClick={onAdd}><Plus size={15}/>Record payment</button>}</div>
+    <section className="panel table-panel"><div className="panel-title"><div><h2>Daily payment history</h2><p>Expected versus actual remittance</p></div>{!isOwner && <button className="primary-btn small" onClick={onAdd}><Plus size={15} />Record payment</button>}</div>
       <div className="table-wrap"><table><thead><tr><th>Date</th><th>Expected</th><th>Received</th><th>Outstanding</th><th>Status</th><th>Note</th></tr></thead><tbody>
-        {rows.map(r => <tr key={r.id}><td>{prettyDate(r.date)}</td><td>{money(r.expected)}</td><td className="positive">{money(r.received)}</td><td className="amount">{money(Math.max(0, r.expected - r.received))}</td><td><Status value={r.status}/></td><td>{r.note}</td></tr>)}
+        {rows.map(r => <tr key={r.id}><td>{prettyDate(r.date)}</td><td>{money(r.expected)}</td><td className="positive">{money(r.received)}</td><td className="amount">{money(Math.max(0, r.expected - r.received))}</td><td><Status value={r.status} /></td><td>{r.note}</td></tr>)}
       </tbody></table></div>
     </section>
   </>;
@@ -921,15 +930,15 @@ function Remittances({ rows, isOwner, onAdd }) {
 
 function Transactions({ rows, search, setSearch, dateFilter, setDateFilter, isOwner, onEdit, onDelete }) {
   return <section className="panel table-panel"><div className="toolbar">
-    <div className="search-box"><Search size={17}/><input placeholder="Search description or category..." value={search} onChange={e => setSearch(e.target.value)}/></div>
-    <input className="date-filter" type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} aria-label="Filter by date"/>
-  </div><TransactionTable rows={rows}isOwner={isOwner} onEdit={onEdit} onDelete={onDelete}/><p className="table-footnote">{rows.length} transaction(s) shown. {isOwner ? "Read-only owner view." : "Live database records."}</p></section>;
+    <div className="search-box"><Search size={17} /><input placeholder="Search description or category..." value={search} onChange={e => setSearch(e.target.value)} /></div>
+    <input className="date-filter" type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)} aria-label="Filter by date" />
+  </div><TransactionTable rows={rows} isOwner={isOwner} onEdit={onEdit} onDelete={onDelete} /><p className="table-footnote">{rows.length} transaction(s) shown. {isOwner ? "Read-only owner view." : "Live records from Supabase."}</p></section>;
 }
 
 function Maintenance({ rows, isOwner, onAdd }) {
-  return <section className="panel table-panel"><div className="panel-title"><div><h2>Vehicle maintenance history</h2><p>Repairs, parts replacements and routine service</p></div>{!isOwner && <button className="primary-btn small" onClick={onAdd}><Plus size={15}/>Add record</button>}</div>
+  return <section className="panel table-panel"><div className="panel-title"><div><h2>Vehicle maintenance history</h2><p>Repairs, parts replacements and routine service</p></div>{!isOwner && <button className="primary-btn small" onClick={onAdd}><Plus size={15} />Add record</button>}</div>
     <div className="table-wrap"><table><thead><tr><th>Date</th><th>Item / work</th><th>Type</th><th>Details</th><th className="align-right">Cost</th><th>Status</th></tr></thead><tbody>
-      {rows.map(r => <tr key={r.id}><td>{prettyDate(r.date)}</td><td className="strong-cell">{r.item}</td><td>{r.category}</td><td>{r.details || "—"}</td><td className="align-right">{money(r.cost)}</td><td><Status value={r.status}/></td></tr>)}
+      {rows.map(r => <tr key={r.id}><td>{prettyDate(r.date)}</td><td className="strong-cell">{r.item}</td><td>{r.category}</td><td>{r.details || "—"}</td><td className="align-right">{money(r.cost)}</td><td><Status value={r.status} /></td></tr>)}
     </tbody></table></div>
     {!rows.length && <div className="empty-state">No maintenance records yet.</div>}
   </section>;
@@ -939,7 +948,7 @@ function Debts({ rows, isOwner, onPayment }) {
   const active = rows.filter(d => d.amount > d.paid);
   return <section className="panel table-panel"><div className="panel-title"><div><h2>Outstanding balances</h2><p>Unpaid remittances and other amounts owed</p></div><span className="count-pill">{active.length} active</span></div>
     <div className="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Source</th><th>Original amount</th><th>Paid</th><th>Remaining</th><th>Status</th>{!isOwner && <th>Action</th>}</tr></thead><tbody>
-      {rows.map(d => <tr key={d.id}><td>{prettyDate(d.date)}</td><td className="strong-cell">{d.description}</td><td>{d.source}</td><td>{money(d.amount)}</td><td>{money(d.paid)}</td><td className="amount">{money(Math.max(0, d.amount - d.paid))}</td><td><Status value={d.amount <= d.paid ? "Settled" : "Outstanding"}/></td>{!isOwner && <td>{d.amount > d.paid && <button className="text-btn" onClick={() => onPayment(d)}>Record payment</button>}</td>}</tr>)}
+      {rows.map(d => <tr key={d.id}><td>{prettyDate(d.date)}</td><td className="strong-cell">{d.description}</td><td>{d.source}</td><td>{money(d.amount)}</td><td>{money(d.paid)}</td><td className="amount">{money(Math.max(0, d.amount - d.paid))}</td><td><Status value={d.amount <= d.paid ? "Settled" : "Outstanding"} /></td>{!isOwner && <td>{d.amount > d.paid && <button className="text-btn" onClick={() => onPayment(d)}>Record payment</button>}</td>}</tr>)}
     </tbody></table></div>
     {!rows.length && <div className="empty-state">No debts recorded.</div>}
   </section>;
@@ -1146,22 +1155,22 @@ function Reports({ remittances, transactions, debts, totals, notify }) {
       <p className="report-disclaimer">This statement reflects entries currently recorded in Keke Track.</p>
 
       <button className="primary-btn full-btn" onClick={shareReportImage}>
-        <ArrowLeftRight size={16}/>Share report image
+        <ArrowLeftRight size={16} />Share report image
       </button>
       <button className="secondary-btn full-btn" onClick={downloadReportImage}>
-        <Download size={16}/>Download report image
+        <Download size={16} />Download report image
       </button>
       <button className="secondary-btn full-btn" onClick={shareTextReport}>
-        <FileText size={16}/>Share as text
+        <FileText size={16} />Share as text
       </button>
     </section>
 
     <section className="panel report-help">
-      <FileText size={24}/>
+      <FileText size={24} />
       <h3>Daily reporting</h3>
       <p>Share the financial statement with the owner as an image or text. The report is generated from the records currently entered in the app.</p>
       <div className="notice">
-        <ShieldCheck size={17}/>
+        <ShieldCheck size={17} />
         <span>Before sending, check that today's cash received, expenses and transfers have all been entered correctly.</span>
       </div>
     </section>
@@ -1180,14 +1189,14 @@ function SettingsPage({ isOwner, onReset }) {
       <div className="setting-line"><span>Record manager</span><b>Administrator</b></div>
     </section>
     <section className="panel settings-card">
-      <div className="settings-icon"><UserRound size={22}/></div>
+      <div className="settings-icon"><UserRound size={22} /></div>
       <h2>Account access</h2>
       <p className="muted-note">The owner can review records. The administrator enters and manages them.</p>
       <div className="setting-line"><span>Current access</span><b>{isOwner ? "Owner — read only" : "Administrator"}</b></div>
       <div className="setting-line"><span>Driver portal</span><b>Not enabled</b></div>
     </section>
     {!isOwner && <section className="panel settings-card danger-zone">
-      <div className="danger-heading"><ShieldCheck size={22}/><span>Administrator tools</span></div>
+      <div className="danger-heading"><ShieldCheck size={22} /><span>Administrator tools</span></div>
       <h2>Reset test data</h2>
       <p className="muted-note">Permanently clear financial records before launching Keke Track. Your administrator account, owner account, vehicle details and daily target will remain unchanged.</p>
       <button className="danger-btn" onClick={onReset}>Reset all financial test data</button>
